@@ -38,3 +38,25 @@
     if (e.target.classList && e.target.classList.contains("rf-reset")) { select("profil", ""); select("objectif", ""); }
   });
 })();
+
+/* Bannière d'accueil : 5 photos qui défilent (pause au survol, désactivé si l'utilisateur limite les animations). */
+(function () {
+  "use strict";
+  var ban = document.querySelector(".rf-banner");
+  if (!ban) return;
+  var slides = ban.querySelectorAll(".rf-slide"), dots = ban.querySelectorAll(".rf-dot");
+  var i = 0, t = null, reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function go(n) {
+    i = (n + slides.length) % slides.length;
+    slides.forEach(function (s, k) { s.classList.toggle("is-on", k === i); });
+    dots.forEach(function (d, k) { if (k === i) d.setAttribute("aria-current", "true"); else d.removeAttribute("aria-current"); });
+  }
+  function play() { if (reduce || t) return; t = setInterval(function () { go(i + 1); }, 6000); }
+  function stop() { clearInterval(t); t = null; }
+  dots.forEach(function (d, k) { d.addEventListener("click", function () { go(k); }); });
+  ban.querySelector(".rf-prev").addEventListener("click", function () { go(i - 1); });
+  ban.querySelector(".rf-next").addEventListener("click", function () { go(i + 1); });
+  ban.addEventListener("mouseenter", stop); ban.addEventListener("mouseleave", play);
+  ban.addEventListener("focusin", stop); ban.addEventListener("focusout", play);
+  play();
+})();

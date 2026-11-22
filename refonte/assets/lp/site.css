@@ -984,3 +984,52 @@ a.rf-pc:hover .rf-go{transform:translateX(4px)}
 .field .checks input,.field .consent input{width:18px;height:18px;min-height:0;padding:0;flex-shrink:0;box-shadow:none}
 .checks label{min-height:46px}
 @media (max-width:560px){.rf-grid{min-width:0}.rf-grid th{letter-spacing:.06em;font-size:.6rem;padding-right:8px}.rf-grid td{padding-right:8px;font-size:.92rem}.rf-grid td:first-child{min-width:0}}
+
+/* ===== Accueil : deux pôles et bandeau défilant de logos partenaires (22/11/2026) ===== */
+.rf-marquee{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;padding:22px 0 26px}
+.rf-marquee .rf-refbar-k{display:block;text-align:center;margin-bottom:16px}
+.rf-mq-viewport{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.rf-mq-track{display:flex;width:max-content;animation:rf-mq-scroll 38s linear infinite}
+.rf-mq-viewport:hover .rf-mq-track,.rf-mq-viewport:focus-within .rf-mq-track{animation-play-state:paused}
+.rf-mq-group{list-style:none;margin:0;padding:0;display:flex;align-items:center;flex-shrink:0}
+.rf-mq-group li{display:flex;align-items:center;padding:0 clamp(28px,4vw,56px)}
+.rf-mq-group a{display:flex;align-items:center;text-decoration:none}
+/* logos en couleur : aucun filtre de niveaux de gris */
+.rf-mq-group img{height:48px;width:auto;max-width:180px;object-fit:contain;filter:none;opacity:1}
+.rf-mq-name{font:600 1.25rem/1.1 var(--serif);color:var(--navy);white-space:nowrap}
+@keyframes rf-mq-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (max-width:700px){.rf-mq-group img{height:38px}.rf-mq-track{animation-duration:30s}}
+@media (prefers-reduced-motion:reduce){
+  .rf-mq-viewport{-webkit-mask-image:none;mask-image:none;overflow:visible}
+  .rf-mq-track{animation:none;width:auto;flex-wrap:wrap;justify-content:center}
+  .rf-mq-group{flex-wrap:wrap;justify-content:center;row-gap:18px}
+  .rf-mq-group[aria-hidden="true"]{display:none}
+}
+
+/* ===== Accueil : bannière plein écran à 5 photos défilantes ===== */
+.rf-banner{position:relative;min-height:calc(100svh - 76px);display:flex;align-items:flex-end;overflow:hidden;background:var(--navy-deep);color:#fff}
+.rf-slides{position:absolute;inset:0;margin:0;padding:0;list-style:none}
+.rf-slide{position:absolute;inset:0;opacity:0;transition:opacity 1.4s ease}
+.rf-slide.is-on{opacity:1}
+.rf-slide img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.04);transition:transform 8s ease-out}
+.rf-slide.is-on img{transform:scale(1)}
+.rf-banner::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,24,44,.82) 0%,rgba(10,24,44,.55) 45%,rgba(10,24,44,.15) 100%),linear-gradient(0deg,rgba(10,24,44,.75),transparent 45%)}
+.rf-banner-in{position:relative;z-index:2;width:100%;padding-block:clamp(28px,4vw,56px) clamp(84px,8vw,104px)}
+.rf-banner h1{font-size:clamp(2.1rem,3.7vw,3.4rem);line-height:1.08;max-width:13ch;color:#fff}
+.rf-banner .lede,.rf-banner .rf-hero-actions{max-width:min(46ch,40vw)}
+@media (max-width:900px){.rf-banner .lede,.rf-banner .rf-hero-actions,.rf-banner h1{max-width:none}}
+.rf-banner h1 em{color:var(--gold-light)}
+.rf-banner .eyebrow{color:var(--gold-light)}
+.rf-banner .lede{color:var(--on-dark);max-width:52ch;margin:20px 0 32px}
+.rf-banner .link{color:#fff}
+.rf-banner .hero-sub{margin-top:40px;color:var(--on-dark)}
+.rf-banner .hero-sub .num{color:var(--gold-light)}
+.rf-banner-ctl{position:absolute;z-index:3;left:0;right:0;bottom:28px;display:flex;align-items:center;gap:14px}
+.rf-dots{display:flex;gap:10px}
+.rf-dot{width:34px;height:3px;border:0;padding:0;background:rgba(255,255,255,.4);cursor:pointer}
+.rf-dot[aria-current="true"]{background:var(--gold-light)}
+.rf-arrow{margin-left:auto;display:flex;gap:8px}
+.rf-arrow button{width:44px;height:44px;border:1px solid rgba(255,255,255,.5);background:rgba(10,24,44,.35);color:#fff;font-size:1.1rem;cursor:pointer}
+.rf-arrow button:hover{border-color:var(--gold-light);color:var(--gold-light)}
+@media (max-width:700px){.rf-banner{min-height:calc(100svh - 64px)}.rf-banner::after{background:linear-gradient(0deg,rgba(10,24,44,.9) 20%,rgba(10,24,44,.35))}.rf-arrow{display:none}}
+@media (prefers-reduced-motion:reduce){.rf-slide{transition:none}.rf-slide img{transition:none;transform:none}}
