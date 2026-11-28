@@ -1,0 +1,14 @@
+User-agent: *
+Disallow: /academie/
+Disallow: /gestion/
+Disallow: /mon-acces/
+Disallow: /paiement/
+Disallow: /telecharger/
+Allow: /
+Disallow: /merci/
+Disallow: /erreur-envoi/
+Disallow: /espace-admin/
+Disallow: /admin/
+Disallow: /api/
+
+Sitemap: https://www.leadperformant.com/sitemap.xml

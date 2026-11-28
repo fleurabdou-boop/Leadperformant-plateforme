@@ -43,6 +43,13 @@ function session_view(array $s): array {
   $v = ['engagees' => $eng, 'restantes' => $rest, 'jours' => $j, 'ouvert_particulier' => false, 'ouvert_entreprise' => false, 'attente' => false];
   if ($s['etat'] === 'annulee') return $v + ['statut' => 'Session annulée', 'ton' => 'rouge'];
   if ($s['etat'] === 'reportee') return $v + ['statut' => 'Session reportée', 'ton' => 'rouge'];
+  if (est_atelier($s)) {
+    if ($s['etat'] !== 'ouverte' || !atelier_ouvert($s)) return $v + ['statut' => 'Inscriptions closes', 'ton' => 'neutre'];
+    if ($rest <= 0) return array_merge($v, ['attente' => true, 'statut' => 'Complet', 'ton' => 'rouge']);
+    if (!paiement_actif()) return $v + ['statut' => 'Ouverture imminente des inscriptions', 'ton' => 'ambre', 'bientot' => true];
+    $v['ouvert_particulier'] = true;
+    return $v + ['statut' => $rest <= 3 ? 'Dernières places' : 'Inscriptions ouvertes', 'ton' => $rest <= 3 ? 'ambre' : 'vert', 'confirmee' => (int)$s['maintenue'] === 1];
+  }
   if ($s['etat'] !== 'ouverte' || $j < $fermE) return $v + ['statut' => 'Inscriptions fermées', 'ton' => 'neutre'];
   if ($rest <= 0) return array_merge($v, ['attente' => true, 'statut' => 'Complète', 'ton' => 'rouge']);
   $v['ouvert_particulier'] = $j >= $fermP; $v['ouvert_entreprise'] = true;
@@ -142,7 +149,11 @@ function demarrer_paiement_echeance(array $e): string {
   $insc = inscription((int)$e['inscription_id']); $s = session_get((int)$insc['session_id']); $p = programme((int)$s['programme_id']);
   $email = $insc['type'] === 'entreprise' ? db_val('SELECT contact_email FROM organisations WHERE id=?', [$insc['organisation_id']]) : client((int)$insc['client_id'])['email'];
   $label = $p['titre'] . ' · ' . periode_fr($s['date_debut'], $s['date_fin']) . ' · ' . $e['libelle'];
-  $cs = stripe_checkout((int)$e['montant'], $label, (string)$email, ['echeance' => (int)$e['id']], url('/paiement/merci.php?e=' . $e['token']), url('/paiement/?e=' . $e['token'] . '&annule=1'), 60);
+  // Une seule page de paiement ouverte à la fois pour une échéance : la précédente est expirée (pas de double paiement).
+  if (!empty($e['stripe_session']) && str_starts_with((string)$e['stripe_session'], 'cs_') && !str_starts_with((string)$e['stripe_session'], 'cs_sim_') && !stripe_simulation()) {
+    try { stripe_api('POST', 'checkout/sessions/' . $e['stripe_session'] . '/expire'); } catch (Throwable $x) { /* déjà close */ }
+  }
+  $cs = stripe_checkout((int)$e['montant'], $label, (string)$email, ['echeance' => (int)$e['id']], url('/paiement/merci.php?e=' . $e['token']), url('/paiement/?e=' . $e['token'] . '&annule=1'), est_atelier($s) ? 31 : 60);
   db_update('echeances', (int)$e['id'], ['stripe_session' => $cs['id']]);
   return $cs['url'];
 }
@@ -152,7 +163,15 @@ function paiement_confirme(array $ref, string $sessionId, string $paymentIntent,
   db_tx(function () use ($ref, $sessionId, $paymentIntent, $amount) {
     if (!empty($ref['echeance'])) {
       $e = db_one('SELECT * FROM echeances WHERE id=?', [(int)$ref['echeance']]);
-      if (!$e || $e['statut'] === 'payee') return;
+      if (!$e) return;
+      if ($e['statut'] === 'payee') {
+        // Second règlement de la même échéance (deux pages ouvertes) : remboursé aussitôt.
+        if ($paymentIntent !== '' && $paymentIntent !== (string)$e['stripe_payment_intent']) {
+          try { stripe_refund($paymentIntent); admin_notifier('Double paiement remboursé', p_('Un second règlement de ' . h(eur($amount)) . ' sur l’échéance ' . (int)$e['id'] . ' a été remboursé automatiquement.')); }
+          catch (Throwable $x) { admin_notifier('Double paiement à rembourser', p_('Second règlement de ' . h(eur($amount)) . ' sur l’échéance ' . (int)$e['id'] . ' : remboursement à faire depuis Stripe (' . h($x->getMessage()) . ').')); }
+        }
+        return;
+      }
       if ($amount !== (int)$e['montant']) { log_error("Montant inattendu pour l'échéance {$e['id']} : $amount"); return; }
       db_update('echeances', (int)$e['id'], ['statut' => 'payee', 'paye_at' => now(), 'stripe_session' => $sessionId, 'stripe_payment_intent' => $paymentIntent, 'mode' => 'carte']);
       apres_paiement_echeance(db_one('SELECT * FROM echeances WHERE id=?', [$e['id']]));
@@ -178,6 +197,12 @@ function apres_paiement_echeance(array $e): void {
       'libelle' => libelle_inscription($insc) . ' · ' . $e['libelle'], 'montant' => (int)$e['montant'], 'statut_paiement' => 'payee']);
     db_update('echeances', (int)$e['id'], ['facture_id' => $f['id']]);
   }
+  if ($insc['type'] === 'particulier' && est_atelier_insc($insc)) {
+    atelier_confirmer($insc, $e, $f);
+    journal('stripe', 'paiement', 'echeance:' . $e['id'], eur((int)$e['montant']));
+    academie_apres((int)$insc['id']);
+    return;
+  }
   if ($insc['type'] === 'particulier' && $insc['statut'] === 'acompte_attendu') {
     db_update('inscriptions', (int)$insc['id'], ['statut' => 'confirmee', 'expire_at' => null, 'updated_at' => now()]);
     email_confirmation_definitive(inscription((int)$insc['id']), $f);
@@ -187,10 +212,12 @@ function apres_paiement_echeance(array $e): void {
   $reste = (int)db_val("SELECT COUNT(*) FROM echeances WHERE inscription_id=? AND statut IN ('prevue','attendue')", [$insc['id']]);
   if ($reste === 0 && in_array(inscription((int)$insc['id'])['statut'], ['confirmee'], true)) db_update('inscriptions', (int)$insc['id'], ['statut' => 'soldee']);
   journal('stripe', 'paiement', 'echeance:' . $e['id'], eur((int)$e['montant']));
+  academie_apres((int)$insc['id']);
 }
 
 function libelle_inscription(array $insc): string {
   $s = session_get((int)$insc['session_id']); $p = programme((int)$s['programme_id']);
+  if (est_atelier_prog($p)) return $p['titre'] . ', ' . date_fr($s['date_debut'], true) . ', ' . atelier_horaires($s) . ($insc['places'] > 1 ? ' · ' . $insc['places'] . ' participants' : '');
   return 'Formation ' . $p['titre'] . ', ' . periode_fr($s['date_debut'], $s['date_fin']) . ($insc['places'] > 1 ? ' · ' . $insc['places'] . ' participants' : '');
 }
 
@@ -238,7 +265,8 @@ function attente_ajouter(int $sid, array $d): void {
 /* Lorsqu'une place se libère : invitation de la première personne en attente (48 h). */
 function liberer_place(int $sid): void {
   $s = session_get($sid);
-  if (!$s || $s['etat'] !== 'ouverte' || jours_avant($s) < (int)param('fermeture_particuliers_jours', 14)) return;
+  if (!$s || $s['etat'] !== 'ouverte') return;
+  if (est_atelier($s) ? (!atelier_ouvert($s) || !paiement_actif()) : jours_avant($s) < (int)param('fermeture_particuliers_jours', 14)) return;
   while (session_view($s)['restantes'] > 0) {
     $a = db_one("SELECT * FROM attente WHERE session_id=? AND statut='attente' ORDER BY id LIMIT 1", [$sid]);
     if (!$a) return;
@@ -296,6 +324,7 @@ function virement_recu(array $e): void {
   if ($e['facture_id']) db_update('factures', (int)$e['facture_id'], ['statut_paiement' => 'payee']);
   if ($insc['statut'] === 'confirmee') db_update('inscriptions', (int)$insc['id'], ['statut' => 'soldee']);
   journal('admin', 'virement_recu', 'echeance:' . $e['id'], eur((int)$e['montant']));
+  academie_apres((int)$insc['id']);
 }
 
 /* ---------- Report et annulation de session ---------- */
@@ -307,6 +336,7 @@ function annuler_session(array $s, string $motif): array {
     db_update('inscriptions', (int)$i['id'], ['statut' => $r['carte'] + $r['virement'] > 0 ? 'remboursee' : 'annulee', 'motif' => $motif, 'updated_at' => now()]);
     $bilan['inscriptions']++; $bilan['carte'] += $r['carte']; $bilan['virement'] += $r['virement'];
     email_session_annulee(inscription((int)$i['id']), $r, $motif);
+    academie_apres((int)$i['id']);
   }
   db_exec("UPDATE attente SET statut='close' WHERE session_id=?", [$s['id']]);
   journal('admin', 'session_annulee', 'session:' . $s['id'], $motif);
@@ -327,7 +357,7 @@ function choix_report(array $insc, bool $garder): string {
   if (!str_starts_with((string)$insc['motif'], 'report:')) throw new DomainException('Aucun report en attente pour cette inscription.');
   $cible = session_get((int)substr((string)$insc['motif'], 7));
   if ($garder) {
-    return db_tx(function () use ($insc, $cible) {
+    $res = db_tx(function () use ($insc, $cible) {
       $c = db_lock_session((int)$cible['id']);
       if (places_engagees((int)$c['id']) + (int)$insc['places'] > (int)$c['capacite']) throw new DomainException('La nouvelle session est complète : le remboursement intégral vous est proposé.');
       db_update('inscriptions', (int)$insc['id'], ['session_id' => $c['id'], 'motif' => 'transfert depuis la session ' . $insc['session_id'], 'updated_at' => now()]);
@@ -337,11 +367,14 @@ function choix_report(array $insc, bool $garder): string {
       journal('client', 'report_accepte', 'inscription:' . $insc['id']);
       return 'transfert';
     });
+    academie_apres((int)$insc['id']);
+    return $res;
   }
   $r = rembourser_inscription($insc, 'Report de la session');
   db_update('inscriptions', (int)$insc['id'], ['statut' => 'remboursee', 'motif' => 'remboursement après report', 'updated_at' => now()]);
   email_rembourse($insc, $r);
   journal('client', 'report_refuse', 'inscription:' . $insc['id']);
+  academie_apres((int)$insc['id']);
   return 'rembourse';
 }
 
@@ -383,4 +416,4 @@ function commande_payee(array $c, string $sessionId, string $pi): void {
   journal('stripe', 'commande_payee', 'commande:' . $c['id'], eur((int)$c['montant']));
 }
 
-function pole(string $numero): string { return (int)$numero <= 3 ? 'Pôle I · Art oratoire' : 'Pôle II · Leadership'; }
+function pole(string $numero): string { if ($numero === 'AT') return 'Atelier · Art oratoire'; return (int)$numero <= 3 ? 'Pôle I · Art oratoire' : 'Pôle II · Leadership'; }

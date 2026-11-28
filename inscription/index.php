@@ -5,6 +5,7 @@ header('X-Robots-Tag: noindex');
 csrf_start();
 $s = session_by_slug(get('s', 120));
 if (!$s) redirect('/calendrier/');
+if (est_atelier($s)) redirect('/inscription/atelier.php?s=' . urlencode($s['slug']) . (get('inv', 64) ? '&inv=' . urlencode(get('inv', 64)) : ''));
 $p = programme((int)$s['programme_id']);
 $inv = get('inv', 64);
 $invRow = $inv ? db_one("SELECT * FROM attente WHERE token=? AND session_id=? AND statut='invitee' AND expire_at > ?", [$inv, $s['id'], now()]) : null;

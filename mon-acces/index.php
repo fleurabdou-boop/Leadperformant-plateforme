@@ -4,15 +4,8 @@ require dirname(__DIR__) . '/_lp/bootstrap.php';
 header('X-Robots-Tag: noindex');
 $t = get('t', 64);
 $c = $t !== '' ? db_one('SELECT * FROM clients WHERE acces_token=?', [$t]) : null;
-if (!$c) {
-  $sent = false;
-  if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_check() && post('site_web') === '') {
-    $cl = db_one('SELECT * FROM clients WHERE email=?', [mb_strtolower(line(post('email', 190)))]);
-    if ($cl) { mail_queue($cl['email'], 'Votre lien d’accès', email_wrap('Votre espace Lead Performant', p_('Bonjour ' . h($cl['prenom']) . ',') . p_('Voici votre lien personnel pour retrouver vos inscriptions, documents, paiements et achats :') . btn(acces_url((int)$cl['id']), 'Ouvrir mon espace'))); mail_flush(); }
-    $sent = true;
-  }
-  page_message('Mon espace', $sent ? '<p>Si cette adresse est connue, un lien d’accès vient de lui être envoyé.</p>' : '<p>Saisissez l’adresse utilisée lors de votre inscription ou de votre achat : nous vous envoyons votre lien d’accès personnel.</p><form method="post" style="display:flex;flex-direction:column;gap:10px;max-width:420px">' . csrf_field() . '<label class="pf-field">Courriel<input type="email" name="email" required autocomplete="email"></label><span class="pf-hp" aria-hidden="true"><input type="text" name="site_web" tabindex="-1" autocomplete="off"></span><button class="pf-btn" type="submit">Recevoir mon lien</button></form>');
-}
+/* Sans lien personnel valide : l'entrée unique est désormais l'Académie, qui renvoie aussi les liens administratifs. */
+if (!$c) redirect('/academie/', 302);
 $msg = '';
 /* Dépôt d'une question pour un conseil écrit */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && post('action') === 'question' && csrf_check()) {
@@ -43,15 +36,16 @@ page_start('Mon espace', 'Espace personnel', '', false);
   <span class="eyebrow">Espace personnel</span>
   <h1 class="pf-h1">Bonjour <?= h($c['prenom']) ?></h1>
   <?= $msg ?>
-  <?php if ($insc): ?><h2 class="pf-h2">Mes formations</h2>
+  <?php if (academie_acces_pour((string)$c['email'])): ?><div class="pf-card" style="margin:0 0 28px;border-left:3px solid var(--pf-gold)"><strong style="color:var(--pf-navy)">Lead Performant Académie</strong><p style="margin:6px 0 10px">Le travail préparatoire, les supports et les ressources de vos formations sont réunis dans votre espace de formation.</p><a class="pf-btn" style="min-height:40px" href="/academie/">Ouvrir l’Académie</a></div><?php endif; ?>
+  <?php if ($insc): ?><h2 class="pf-h2">Mes ateliers et formations</h2>
   <div class="pf-list" style="margin-bottom:36px"><?php foreach ($insc as $i): $ech = db_all('SELECT * FROM echeances WHERE inscription_id=? ORDER BY id', [$i['id']]); ?>
     <div class="pf-card">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px"><div><strong style="font-size:1.1rem;color:var(--pf-navy)"><?= h($i['titre']) ?></strong><br><span class="pf-note" style="margin:0"><?= h(ucfirst(periode_fr($i['date_debut'], $i['date_fin']))) ?></span></div><div><?= chip(STATUTS_LIB[$i['statut']] ?? $i['statut'], in_array($i['statut'], ['confirmee', 'soldee'], true) ? 'vert' : (in_array($i['statut'], ['retractee', 'annulee', 'expiree', 'remboursee'], true) ? 'rouge' : 'ambre')) ?></div></div>
       <div class="pf-scroll"><table class="pf-table" style="margin-top:12px"><tr><th>Échéance</th><th>Date</th><th>Montant</th><th>État</th></tr>
       <?php foreach ($ech as $e): ?><tr><td><?= h($e['libelle']) ?></td><td><?= h(date('d/m/Y', ts((string)$e['due_at']))) ?></td><td><?= h(eur((int)$e['montant'])) ?></td><td><?= $e['statut'] === 'attendue' ? '<a class="pf-btn" style="min-height:38px;padding:0 14px" href="' . h(payer_echeance_url($e)) . '">Payer</a>' : h(['prevue' => 'À venir', 'payee' => 'Payée', 'annulee' => 'Annulée', 'remboursee' => 'Remboursée', 'expiree' => 'Expirée'][$e['statut']] ?? $e['statut']) ?></td></tr><?php endforeach; ?>
       </table></div>
-      <p style="display:flex;flex-wrap:wrap;gap:14px;margin:12px 0 0"><?= $doc($i['contrat_doc'], 'Contrat signé') ?><?= $doc($i['attestation_doc'], 'Attestation de fin de formation') ?>
-      <?php if ($i['statut'] === 'retractation' && ts((string)$i['retractation_fin']) > time()): ?><a class="pf-link" href="/retractation/?t=<?= h($i['token']) ?>">Me rétracter (jusqu’au <?= h(date_fr((string)$i['retractation_fin'])) ?>)</a><?php endif; ?></p>
+      <p style="display:flex;flex-wrap:wrap;gap:14px;margin:12px 0 0"><?= $doc($i['contrat_doc'], 'Contrat signé') ?><?= $doc($i['attestation_doc'], est_atelier_insc($i) ? 'Attestation de participation' : 'Attestation de fin de formation') ?>
+      <?php if (($i['statut'] === 'retractation' || (in_array($i['statut'], ['confirmee', 'soldee'], true) && !$i['contrat_doc'] && est_atelier_insc($i))) && $i['retractation_fin'] && ts((string)$i['retractation_fin']) > time()): ?><a class="pf-link" href="/retractation/?t=<?= h($i['token']) ?>">Me rétracter (jusqu’au <?= h(date_fr((string)$i['retractation_fin'])) ?>)</a><?php endif; ?></p>
     </div>
   <?php endforeach; ?></div><?php endif; ?>
 

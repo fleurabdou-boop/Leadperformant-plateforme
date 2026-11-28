@@ -10,6 +10,8 @@ $act = post('a', 40);
 
 try {
 /* ================= Actions ================= */
+if ($P && str_starts_with($v, 'academie')) { require_once __DIR__ . '/academie.php'; academie_admin_actions($v, $act, $id); a_go('v=' . $v . ($id ? '&id=' . $id : '')); }
+if ($P && str_starts_with($v, 'reference')) { require_once __DIR__ . '/references.php'; try { refs_admin_actions($v, $act, $id); } catch (DomainException $e) { a_flash($e->getMessage()); } a_go('v=' . $v . ($id ? '&id=' . $id : '')); }
 if ($P) switch ($v . ':' . $act) {
   case 'logout:': session_destroy(); redirect('/gestion/');
 
@@ -55,6 +57,12 @@ if ($P) switch ($v . ':' . $act) {
       foreach (participants($i) as $k => $pt) {
         $nb = (int)db_val('SELECT COUNT(*) FROM presences WHERE inscription_id=? AND participant=? AND present=1', [$i['id'], $pt['nom']]);
         if ($nb === 0) continue;
+        if (est_atelier_prog($p)) {
+          $doc = doc_attestation_atelier($i, $pt['nom']);
+          db_update('inscriptions', (int)$i['id'], ['attestation_doc' => $doc['id'], 'assiduite_validee' => 1]);
+          if (!empty($pt['email'])) mail_queue($pt['email'], 'Votre attestation de participation · ' . $p['titre'], email_wrap('Votre attestation de participation', p_('Bonjour ' . h($pt['nom']) . ',') . p_('Merci pour votre engagement pendant l’atelier. Veuillez trouver ci-joint votre attestation de participation. Les supports restent disponibles dans votre espace Lead Performant Académie pendant trois mois.') . btn(url('/academie/'), 'Mon espace Académie')), [doc_piece($doc)], 'attestation-' . $i['id'] . '-' . $k);
+          $n++; continue;
+        }
         $doc = doc_attestation($i, $pt['nom'], (int)round($nb * $demiH));
         if ($i['type'] === 'particulier') db_update('inscriptions', (int)$i['id'], ['attestation_doc' => $doc['id'], 'assiduite_validee' => 1]);
         if (!empty($pt['email'])) mail_queue($pt['email'], 'Votre attestation de fin de formation', email_wrap('Votre attestation', p_('Bonjour ' . h($pt['nom']) . ',') . p_('Veuillez trouver ci-joint votre attestation de fin de formation. Merci encore pour votre engagement.')), [doc_piece($doc)], 'attestation-' . $i['id'] . '-' . $k);
@@ -129,7 +137,8 @@ if ($P) switch ($v . ':' . $act) {
   case 'courriels:renvoyer': db_exec("UPDATE courriels SET statut='attente', essais=0 WHERE id=?", [(int)post('m')]); mail_flush(); a_flash('Courriel renvoyé.'); a_go('v=courriels');
 
   case 'parametres:save':
-    foreach (['nda', 'nda_region', 'parole_lieu_defaut', 'visio_outil', 'fermeture_particuliers_jours', 'fermeture_entreprises_jours', 'decision_maintien_jours', 'presque_complete', 'delai_retractation_jours', 'delai_acompte_heures', 'delai_entreprise_jours', 'delai_invitation_heures', 'acces_telechargement_jours', 'max_telechargements'] as $k) param_set($k, post($k, 600));
+    foreach (['mediateur_nom', 'mediateur_adresse', 'mediateur_site', 'nda', 'nda_region', 'parole_lieu_defaut', 'visio_outil', 'fermeture_particuliers_jours', 'fermeture_entreprises_jours', 'decision_maintien_jours', 'presque_complete', 'delai_retractation_jours', 'delai_acompte_heures', 'delai_entreprise_jours', 'delai_invitation_heures', 'acces_telechargement_jours', 'max_telechargements'] as $k) param_set($k, post($k, 600));
+    $ms = trim((string)param('mediateur_site', '')); if ($ms !== '' && !preg_match('~^https?://[^\s<>"]+$~', $ms)) param_set('mediateur_site', preg_match('~^[a-z0-9.-]+\.[a-z]{2,}(/\S*)?$~i', $ms) ? 'https://' . $ms : '');
     journal('admin', 'parametres'); a_flash('Paramètres enregistrés.'); a_go('v=parametres');
 
   case 'parametres:secrets':
@@ -171,6 +180,8 @@ $progs = db_all('SELECT * FROM programmes ORDER BY numero');
 $progNom = array_column($progs, 'titre', 'id');
 $slib = fn($s) => h(($progNom[$s['programme_id']] ?? '') . ' · ' . date('d/m/Y', ts($s['date_debut'])));
 
+if (str_starts_with($v, 'academie')) { require_once __DIR__ . '/academie.php'; academie_admin_vues($v, $id); exit; }
+if (str_starts_with($v, 'reference')) { require_once __DIR__ . '/references.php'; refs_admin_vues($v, $id); exit; }
 switch ($v) {
 case 'accueil':
   $m = preg_match('/^\d{4}-\d{2}$/', get('m')) ? get('m') : date('Y-m');
@@ -195,6 +206,9 @@ case 'accueil':
   foreach (db_all("SELECT e.* FROM echeances e WHERE e.statut='attendue' AND e.mode='virement'") as $e) $alertes[] = ['ambre', 'Virement attendu : ' . $e['libelle'] . ' · ' . eur((int)$e['montant']), 'v=inscription&id=' . $e['inscription_id']];
   foreach (db_all("SELECT * FROM echeances WHERE statut='expiree' AND inscription_id IS NOT NULL ORDER BY id DESC LIMIT 5") as $e) $alertes[] = ['ambre', 'Paiement non effectué : ' . $e['libelle'], 'v=inscription&id=' . $e['inscription_id']];
   foreach (db_all("SELECT c.*, p.titre FROM commandes c JOIN produits p ON p.id=c.produit_id WHERE p.type='ecrit' AND c.statut='payee' AND c.question_at IS NOT NULL AND c.reponse_at IS NULL") as $c) $alertes[] = ['bleu', 'Conseil écrit à rendre : ' . $c['titre'] . ' (question du ' . date('d/m', ts($c['question_at'])) . ')', 'v=commande&id=' . $c['id']];
+  foreach (db_all("SELECT id, auteur, organisation FROM ref_temoignages WHERE etat='a_valider' ORDER BY id") as $t) $alertes[] = ['bleu', 'Témoignage reçu à valider : ' . ($t['auteur'] ?: ($t['organisation'] ?: 'auteur non indiqué')), 'v=reference_temoignage&id=' . $t['id']];
+  if (trim((string)param('mediateur_nom', '')) === '') $alertes[] = ['rouge', 'Médiateur de la consommation à désigner (obligatoire pour vendre aux particuliers) : renseignez-le dans Paramètres', 'v=parametres'];
+  if (!paiement_actif()) $alertes[] = ['ambre', 'Paiement en ligne inactif : saisissez la clé Stripe dans Paramètres pour ouvrir les inscriptions payantes et la boutique', 'v=parametres'];
   foreach (db_all("SELECT * FROM courriels WHERE statut='echec' ORDER BY id DESC LIMIT 3") as $c) $alertes[] = ['rouge', 'Courriel non remis : ' . $c['sujet'] . ' → ' . $c['destinataire'], 'v=courriels'];
   a_layout_start('Accueil', 'accueil');
   $pm = date('Y-m', strtotime($m . '-01 -1 month')); $nm = date('Y-m', strtotime($m . '-01 +1 month'));
@@ -227,7 +241,7 @@ case 'session':
   $s = $id ? session_get($id) : null;
   a_layout_start($s ? 'Session' : 'Nouvelle session', 'sessions');
   $sv = $s ?? ['programme_id' => $progs[0]['id'] ?? 0, 'date_debut' => '', 'date_fin' => '', 'heure_debut' => '09:00', 'heure_fin' => '17:00', 'modalite' => 'presentiel', 'lieu' => param('parole_lieu_defaut'), 'lien_visio' => '', 'capacite' => 15, 'seuil' => 7, 'prix_particulier' => 0, 'etat' => 'brouillon', 'note' => ''];
-  echo '<div class="g-head"><h1 class="g-h1">' . ($s ? $slib($s) : 'Nouvelle session') . '</h1>' . ($s ? '<div class="g-actions"><a class="g-btn g-ghost" href="/sessions/' . h($s['slug']) . '/" target="_blank" rel="noopener">Voir la page publique</a><a class="g-btn g-ghost" href="?v=csv_session&id=' . $id . '">Exporter les inscrits</a></div>' : '') . '</div>';
+  echo '<div class="g-head"><h1 class="g-h1">' . ($s ? $slib($s) : 'Nouvelle session') . '</h1>' . ($s ? '<div class="g-actions"><a class="g-btn g-ghost" href="/sessions/' . h($s['slug']) . '/" target="_blank" rel="noopener">Voir la page publique</a><a class="g-btn g-ghost" href="?v=academie_session&id=' . $id . '">Académie</a><a class="g-btn g-ghost" href="?v=academie_session&id=' . $id . '">Académie</a><a class="g-btn g-ghost" href="?v=csv_session&id=' . $id . '">Exporter les inscrits</a></div>' : '') . '</div>';
   if ($s) { $vv = session_view($s); echo '<div class="g-kpis"><div class="g-kpi"><span>Confirmés</span><strong>' . places_confirmees($id) . '</strong></div><div class="g-kpi"><span>Contrats signés</span><strong>' . places_signees($id) . '</strong><small>seuil ' . (int)$s['seuil'] . '</small></div><div class="g-kpi"><span>Places engagées</span><strong>' . $vv['engagees'] . ' / ' . $s['capacite'] . '</strong></div><div class="g-kpi"><span>Statut public</span><strong style="font-size:1.1rem">' . h($vv['statut']) . '</strong><small>J' . ($vv['jours'] >= 0 ? '-' : '+') . abs($vv['jours']) . '</small></div></div>'; }
   $popts = array_column($progs, 'titre', 'id');
   echo '<section class="g-card"><h2 class="g-h2">Paramètres de la session</h2><form method="post" class="g-grid">' . a_field() . '<input type="hidden" name="a" value="save">'
@@ -235,7 +249,7 @@ case 'session':
     . a_input('date_debut', 'Premier jour', $sv['date_debut'], 'date', 'required') . a_input('date_fin', 'Dernier jour', $sv['date_fin'], 'date', 'required')
     . a_input('heure_debut', 'Heure de début', $sv['heure_debut'], 'time') . a_input('heure_fin', 'Heure de fin', $sv['heure_fin'], 'time')
     . a_select('modalite', 'Format', ['presentiel' => 'Présentiel', 'distance' => 'À distance'], $sv['modalite']) . a_input('lien_visio', 'Lien de visioconférence (distance)', $sv['lien_visio'], 'url')
-    . '<div class="g-full">' . a_input('lieu', 'Lieu (adresse complète, présentiel)', $sv['lieu'], 'textarea', 'rows="2"') . '</div>'
+    . '<div class="g-full">' . a_input('lieu', 'Lieu (adresse complète, présentiel). Atelier : dès l’enregistrement, chaque participant reçoit l’adresse et sa convocation (sous 15 minutes)', $sv['lieu'], 'textarea', 'rows="2"') . '</div>'
     . a_input('capacite', 'Places (15 au plus)', $sv['capacite'], 'number', 'min="1" max="15"') . a_input('seuil', 'Seuil de maintien', $sv['seuil'], 'number', 'min="1" max="15"')
     . a_input('prix_particulier', 'Prix particulier (€) · vide = prix du programme', $sv['prix_particulier'] ? number_format($sv['prix_particulier'] / 100, 2, ',', '') : '', 'text', 'inputmode="decimal"')
     . '<div class="g-full">' . a_input('note', 'Note interne', $sv['note'], 'textarea', 'rows="2"') . '</div><div class="g-full"><button class="g-btn">Enregistrer</button></div></form></section>';
@@ -250,11 +264,12 @@ case 'session':
     // Émargement par demi-journée
     $p = programme((int)$s['programme_id']); $jours = []; for ($t = ts($s['date_debut']); $t <= ts($s['date_fin']); $t += 86400) $jours[] = date('Y-m-d', $t);
     $pres = []; foreach (db_all('SELECT p.* FROM presences p JOIN inscriptions i ON i.id=p.inscription_id WHERE i.session_id=?', [$id]) as $r) $pres[$r['inscription_id'] . '|' . $r['participant'] . '|' . $r['jour'] . '|' . $r['demi']] = 1;
-    $head = ['Participant']; foreach ($jours as $j) { $head[] = date('d/m', ts($j)) . ' matin'; $head[] = date('d/m', ts($j)) . ' après-midi'; }
+    $demis = est_atelier_prog($p) ? ['pm'] : ['am', 'pm'];
+    $head = ['Participant']; foreach ($jours as $j) { if (est_atelier_prog($p)) { $head[] = 'Présent(e) le ' . date('d/m', ts($j)); continue; } $head[] = date('d/m', ts($j)) . ' matin'; $head[] = date('d/m', ts($j)) . ' après-midi'; }
     $rows = [];
-    foreach ($ins as $i) { if (!in_array($i['statut'], ['confirmee', 'soldee'], true)) continue; foreach (participants($i) as $k => $pt) { $r = [h($pt['nom'])]; foreach ($jours as $j) foreach (['am', 'pm'] as $dm) { $key = $i['id'] . '|' . $k . '|' . $j . '|' . $dm; $r[] = '<input type="checkbox" name="p[' . h($key) . ']" value="1" aria-label="Présent"' . (isset($pres[$i['id'] . '|' . $pt['nom'] . '|' . $j . '|' . $dm]) ? ' checked' : '') . '>'; } $rows[] = $r; } }
+    foreach ($ins as $i) { if (!in_array($i['statut'], ['confirmee', 'soldee'], true)) continue; foreach (participants($i) as $k => $pt) { $r = [h($pt['nom'])]; foreach ($jours as $j) foreach ($demis as $dm) { $key = $i['id'] . '|' . $k . '|' . $j . '|' . $dm; $r[] = '<input type="checkbox" name="p[' . h($key) . ']" value="1" aria-label="Présent"' . (isset($pres[$i['id'] . '|' . $pt['nom'] . '|' . $j . '|' . $dm]) ? ' checked' : '') . '>'; } $rows[] = $r; } }
     echo '<section class="g-card" id="emargement"><h2 class="g-h2">Émargement</h2><form method="post">' . a_field() . '<input type="hidden" name="a" value="emargement">' . a_table($head, $rows, 'Aucun participant confirmé.') . ($rows ? '<p><button class="g-btn">Enregistrer l’émargement</button></p>' : '') . '</form>'
-      . ($rows ? '<form method="post">' . a_field() . '<input type="hidden" name="a" value="attestations"><p class="g-small">Les attestations indiquent les heures effectivement suivies d’après l’émargement, et sont envoyées aux participants (et à l’employeur le cas échéant).</p><button class="g-btn g-ghost">Établir et envoyer les attestations</button></form>' : '') . '</section>';
+      . ($rows ? '<form method="post">' . a_field() . '<input type="hidden" name="a" value="attestations"><p class="g-small">' . (est_atelier_prog($p) ? 'Une attestation de participation est établie pour chaque participant coché présent, puis envoyée par courriel.' : 'Les attestations indiquent les heures effectivement suivies d’après l’émargement, et sont envoyées aux participants (et à l’employeur le cas échéant).') . '</p><button class="g-btn g-ghost">Établir et envoyer les attestations</button></form>' : '') . '</section>';
     echo '<section class="g-card"><h2 class="g-h2">Écrire aux participants</h2><form method="post" class="g-grid">' . a_field() . '<input type="hidden" name="a" value="message"><div class="g-full">' . a_input('sujet', 'Objet', '', 'text', 'required') . '</div><div class="g-full">' . a_input('corps', 'Message', '', 'textarea', 'rows="5" required') . '</div><div class="g-full"><button class="g-btn">Envoyer</button></div></form></section>';
     if (!in_array($s['etat'], ['annulee', 'reportee'], true)) {
       $autres = []; foreach (db_all("SELECT * FROM sessions WHERE id<>? AND programme_id=? AND date_debut > ? AND etat IN ('brouillon','ouverte')", [$id, $s['programme_id'], date('Y-m-d')]) as $o) $autres[$o['id']] = periode_fr($o['date_debut'], $o['date_fin']);
@@ -413,6 +428,51 @@ case 'exports':
   echo '<section class="g-card"><h2 class="g-h2">Exports</h2><p><a class="g-btn g-ghost" href="?v=csv_recettes&an=' . $an . '">Registre des recettes ' . $an . '</a> <a class="g-btn g-ghost" href="?v=csv_enquetes">Enquêtes</a></p><p class="g-small">Listes d’inscrits : depuis la page de chaque session.</p></section>';
   a_layout_end(); break;
 
+case 'audience':
+  try { db_exec('CREATE TABLE IF NOT EXISTS mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, jour DATE, page VARCHAR(160), source VARCHAR(80), evenement VARCHAR(30), appareil VARCHAR(12), n INT DEFAULT 0)'); } catch (Throwable $e) {}
+  $jours = in_array((int)get('j'), [7, 30, 90, 365], true) ? (int)get('j') : 30;
+  $depuis = date('Y-m-d', strtotime('-' . ($jours - 1) . ' days'));
+  $avant = date('Y-m-d', strtotime('-' . (2 * $jours - 1) . ' days'));
+  $somme = fn(array $evs, string $de, string $a = '9999-12-31') => (int)db_val('SELECT COALESCE(SUM(n),0) FROM mesures WHERE jour BETWEEN ? AND ? AND evenement IN (' . implode(',', array_fill(0, count($evs), '?')) . ')', array_merge([$de, $a], $evs));
+  $veille = date('Y-m-d', strtotime($depuis . ' -1 day'));
+  $DEM = ['demande', 'diagnostic', 'parcours', 'boussole'];
+  $visites = $somme(['entree'], $depuis); $visitesP = $somme(['entree'], $avant, $veille);
+  $pages = $somme(['vue'], $depuis);
+  $demandes = $somme($DEM, $depuis); $demandesP = $somme($DEM, $avant, $veille);
+  $contacts = $somme(['telephone', 'courriel'], $depuis);
+  $ctas = $somme(['cta_echange'], $depuis);
+  $inscr = (int)db_val("SELECT COALESCE(SUM(n),0) FROM vues WHERE jour >= ? AND page IN ('inscription:signee','inscription:entreprise')", [$depuis]);
+  $evol = fn(int $a, int $b) => $b ? (($a >= $b ? '+' : '') . round(100 * ($a - $b) / $b) . ' % sur la période précédente') : 'période précédente : aucune donnée';
+  $taux = $visites ? number_format(100 * ($demandes + $inscr) / $visites, 1, ',', '') . ' %' : '–';
+  a_layout_start('Audience et conversion', 'audience');
+  echo '<div class="g-head"><div><h1 class="g-h1">Audience et conversion</h1><p class="g-small">Mesure sans cookie ni donnée personnelle, exemptée de consentement (CNIL) : chiffres agrégés, conservés 25 mois. Les robots et les visiteurs qui refusent le suivi (Do Not Track, GPC) ne sont pas comptés.</p></div><div class="g-actions">';
+  foreach ([7 => '7 jours', 30 => '30 jours', 90 => '3 mois', 365 => '12 mois'] as $k => $l) echo '<a class="g-btn' . ($k === $jours ? '' : ' g-ghost') . '" href="?v=audience&j=' . $k . '">' . $l . '</a>';
+  echo '</div></div><div class="g-kpis">';
+  foreach ([['Visites', number_format($visites, 0, ',', ' '), $evol($visites, $visitesP)], ['Pages vues', number_format($pages, 0, ',', ' '), $visites ? number_format($pages / $visites, 1, ',', '') . ' page(s) par visite' : '–'],
+    ['Demandes reçues', (string)$demandes, $evol($demandes, $demandesP)], ['Taux de conversion', $taux, 'demandes et inscriptions rapportées aux visites'],
+    ['Clics « Demander un échange »', (string)$ctas, 'depuis toutes les pages'], ['Appels et courriels', (string)$contacts, 'clics sur le téléphone ou l’adresse']] as [$l, $val, $sub]) echo '<div class="g-kpi"><span>' . h($l) . '</span><strong>' . h($val) . '</strong><small>' . h($sub) . '</small></div>';
+  echo '</div>';
+  /* Courbe des visites par jour */
+  $parJour = array_column(db_all("SELECT jour, SUM(n) AS n FROM mesures WHERE jour >= ? AND evenement='entree' GROUP BY jour", [$depuis]), 'n', 'jour');
+  $max = max(1, ...array_map('intval', array_values($parJour) ?: [1]));
+  echo '<section class="g-card"><h2 class="g-h2">Visites par jour</h2><div style="display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid #E3DCCD;padding-top:8px">';
+  for ($k = $jours - 1; $k >= 0; $k--) { $d = date('Y-m-d', strtotime("-$k days")); $n = (int)($parJour[$d] ?? 0); echo '<span title="' . h(date('d/m', ts($d)) . ' : ' . $n . ' visite(s)') . '" style="flex:1;min-width:2px;background:' . ($n ? '#0B1A33' : '#EDE7DB') . ';height:' . max(2, round(110 * $n / $max)) . 'px"></span>'; }
+  echo '</div><p class="g-small">Du ' . h(date('d/m/Y', ts($depuis))) . ' au ' . h(date('d/m/Y')) . ' · survolez une barre pour le détail.</p></section>';
+  $libEv = ['demande' => 'Demandes d’échange envoyées', 'diagnostic' => 'Diagnostics d’aisance orale', 'parcours' => 'Parcours Parole d’Impact', 'boussole' => 'Boussoles relationnelles remplies', 'cta_echange' => 'Clics « Demander un échange »', 'cta_sessions' => 'Clics « Inscription aux sessions »', 'cta_boutique' => 'Clics « Boutique »', 'telephone' => 'Clics sur le téléphone', 'courriel' => 'Clics sur l’adresse électronique'];
+  $rows = []; foreach (db_all("SELECT page, SUM(n) AS n FROM mesures WHERE jour >= ? AND evenement='vue' GROUP BY page ORDER BY n DESC LIMIT 15", [$depuis]) as $r) $rows[] = ['<a href="' . h($r['page']) . '" target="_blank" rel="noopener">' . h($r['page']) . '</a>', h((string)$r['n'])];
+  echo '<div class="g-cols"><section class="g-card g-wide"><h2 class="g-h2">Pages les plus consultées</h2>' . a_table(['Page', 'Vues'], $rows, 'Pas encore de visite enregistrée sur la période.') . '</section>';
+  $rows = []; foreach (db_all("SELECT source, SUM(n) AS n FROM mesures WHERE jour >= ? AND evenement='entree' GROUP BY source ORDER BY n DESC LIMIT 12", [$depuis]) as $r) $rows[] = [h($r['source'] === '(direct)' ? 'Accès direct ou favori' : $r['source']), h((string)$r['n']), $visites ? h(round(100 * $r['n'] / $visites) . ' %') : ''];
+  echo '<section class="g-card"><h2 class="g-h2">Provenance des visites</h2>' . a_table(['Source', 'Visites', 'Part'], $rows, 'Aucune donnée.') . '</section></div>';
+  $rows = []; foreach (db_all("SELECT evenement, SUM(n) AS n FROM mesures WHERE jour >= ? AND evenement NOT IN ('vue','entree') GROUP BY evenement ORDER BY n DESC", [$depuis]) as $r) $rows[] = [h($libEv[$r['evenement']] ?? $r['evenement']), h((string)$r['n'])];
+  echo '<div class="g-cols"><section class="g-card g-wide"><h2 class="g-h2">Actions de conversion</h2>' . a_table(['Action', 'Nombre'], $rows, 'Aucune action enregistrée sur la période.') . '</section>';
+  $rows = []; foreach (db_all("SELECT appareil, SUM(n) AS n FROM mesures WHERE jour >= ? AND evenement='entree' GROUP BY appareil ORDER BY n DESC", [$depuis]) as $r) $rows[] = [h(ucfirst($r['appareil'])), h((string)$r['n']), $visites ? h(round(100 * $r['n'] / $visites) . ' %') : ''];
+  echo '<section class="g-card"><h2 class="g-h2">Appareils</h2>' . a_table(['Appareil', 'Visites', 'Part'], $rows, 'Aucune donnée.') . '</section></div>';
+  $etapes = ['session:%' => 'Pages de session consultées', 'inscription:coordonnees' => 'Formulaire d’inscription ouvert', 'inscription:recap' => 'Récapitulatif atteint', 'inscription:signee' => 'Contrat signé (particulier)', 'inscription:entreprise' => 'Demande entreprise envoyée', 'calendrier:alerte' => 'Alertes « nouvelle session » demandées', 'boutique' => 'Visites de la boutique', 'boutique:paiement' => 'Passages au paiement (boutique)'];
+  $rows = []; foreach ($etapes as $cle => $lib) $rows[] = [h($lib), h((string)(int)db_val('SELECT COALESCE(SUM(n),0) FROM vues WHERE jour >= ? AND page LIKE ?', [$depuis, $cle]))];
+  echo '<section class="g-card"><h2 class="g-h2">Parcours d’inscription et de commande</h2>' . a_table(['Étape', 'Nombre'], $rows) . '</section>';
+  echo '<section class="g-card"><h2 class="g-h2">Référencement Google</h2><p class="g-small">Pour suivre les recherches qui mènent au site (mots-clés, positions, clics), reliez le site à Google Search Console avec votre compte Google, puis soumettez l’adresse du plan du site : <code>' . h(url('/sitemap.xml')) . '</code>.</p></section>';
+  a_layout_end(); break;
+
 case 'parametres':
   a_layout_start('Paramètres', 'parametres');
   $f = fn($k, $l, $t = 'text') => a_input($k, $l, param($k), $t);
@@ -424,6 +484,9 @@ case 'parametres':
     . $f('delai_retractation_jours', 'Délai de rétractation particuliers (jours)', 'number') . $f('delai_acompte_heures', 'Validité du lien d’acompte (heures)', 'number')
     . $f('delai_entreprise_jours', 'Blocage des places d’une demande entreprise (jours)', 'number') . $f('delai_invitation_heures', 'Validité d’une invitation de la liste d’attente (heures)', 'number')
     . $f('acces_telechargement_jours', 'Durée d’accès aux téléchargements (jours)', 'number') . $f('max_telechargements', 'Nombre de téléchargements autorisés', 'number')
+    . '<div class="g-full"><h2 class="g-h2" style="margin-top:12px">Médiateur de la consommation</h2><p class="g-small">Obligatoire dès que vous vendez à des particuliers (articles L.612-1 et L.616-1 du Code de la consommation). Adhérez à un médiateur inscrit sur la liste de la CECMC (economie.gouv.fr/mediation-conso), puis saisissez ses coordonnées : elles s’affichent aussitôt dans les conditions générales de vente.</p></div>'
+    . $f('mediateur_nom', 'Nom du médiateur') . $f('mediateur_site', 'Site internet du médiateur (https://…)', 'url')
+    . '<div class="g-full">' . a_input('mediateur_adresse', 'Adresse postale du médiateur', param('mediateur_adresse'), 'text') . '</div>'
     . '<div class="g-full"><button class="g-btn">Enregistrer</button></div></form></section>'
     . a_secrets_card()
     . '<section class="g-card"><h2 class="g-h2">Sécurité</h2><p><a class="g-btn g-ghost" href="/gestion/?reset=1" onclick="return confirm(\'Vous serez déconnecté et recevrez un code par courriel.\')">Changer le mot de passe</a></p><p class="g-small">Dernière exécution des tâches planifiées : ' . h(param('taches_derniere', 'jamais')) . '</p></section>';

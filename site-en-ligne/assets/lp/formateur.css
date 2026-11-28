@@ -1,0 +1,31 @@
+/* Lead Performant — portrait du formateur (accueil), novembre 2026 */
+.x-portrait{display:grid;grid-template-columns:minmax(220px,.82fr) 1.18fr;gap:clamp(36px,6vw,96px);align-items:center;margin:28px 0 clamp(64px,8vw,104px);padding-bottom:clamp(56px,7vw,88px);border-bottom:1px solid rgba(163,186,220,.2)}
+.x-portrait-ph{position:relative;max-width:420px;width:100%;justify-self:center;isolation:isolate}
+.x-portrait-ph::before{content:"";position:absolute;z-index:-1;left:-22px;top:-22px;width:44%;aspect-ratio:1;border-radius:50%;background:var(--gold-grad);opacity:.92}
+.x-portrait-ph::after{content:"";position:absolute;z-index:-1;right:-14px;bottom:-14px;width:62%;height:42%;border:1px solid rgba(227,194,119,.55)}
+.x-portrait-ph img{display:block;width:100%;height:auto;aspect-ratio:800/847;object-fit:cover;object-position:60% 30%;outline:1px solid rgba(227,194,119,.35);outline-offset:-1px;box-shadow:0 30px 70px -30px rgba(0,0,0,.7)}
+.x-portrait-q{position:relative;margin:0;padding:0}
+.x-portrait-q::before{content:"\201C";position:absolute;left:-.06em;top:-.62em;font:500 clamp(6rem,11vw,9rem)/1 var(--serif);color:#E3C277;opacity:.35;pointer-events:none}
+.x-portrait-q p{position:relative;margin:0 0 .7em;font:500 clamp(1.55rem,2.7vw,2.35rem)/1.22 var(--serif);color:#fff;max-width:26ch}
+.x-portrait-q p:last-child{margin-bottom:0}
+.x-portrait-q em{font-style:italic;color:#E3C277}
+.x-portrait-sig{display:grid;gap:4px;margin-top:38px;padding-left:20px;border-left:6px solid #C99A3A}
+.x-portrait-sig strong{font:600 .9rem var(--sans);letter-spacing:.2em;text-transform:uppercase;color:#fff}
+.x-portrait-sig span{font:600 1rem/1.4 var(--sans);color:#E3C277}
+.x-portrait-sig em{font:italic 400 .95rem var(--sans);color:#B7C4D8}
+.x-sign-portrait{gap:14px}
+.x-sign-av{flex:0 0 auto;display:block;width:52px;height:52px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px #0E2142,0 0 0 3px rgba(227,194,119,.85);transition:transform .25s ease}
+.x-sign-av:hover,.x-sign-av:focus-visible{transform:scale(1.06)}
+.x-sign-av img{display:block;width:100%;height:100%;object-fit:cover}
+@media (max-width:860px){
+  .x-portrait{grid-template-columns:1fr;gap:44px}
+  .x-portrait-ph{max-width:320px}
+  .x-portrait-q p{max-width:none}
+}
+@media (max-width:480px){
+  .x-portrait-ph{max-width:260px}
+  .x-portrait-ph::before{left:-14px;top:-14px}
+  .x-sign-av{width:44px;height:44px}
+}
+@media (prefers-reduced-motion:reduce){.x-sign-av{transition:none}}
+.x-who h2{margin-top:0}

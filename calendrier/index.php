@@ -23,16 +23,16 @@ $ld = [];
 foreach ($sessions as $s) {
   $ld[] = ['@type' => 'Course', 'name' => $s['titre'], 'provider' => ['@type' => 'Organization', 'name' => 'Lead Performant', 'url' => url('/')],
     'hasCourseInstance' => ['@type' => 'CourseInstance', 'courseMode' => $s['modalite'] === 'distance' ? 'online' : 'onsite', 'startDate' => $s['date_debut'], 'endDate' => $s['date_fin'],
-      'location' => $s['modalite'] === 'distance' ? 'En ligne' : ($s['lieu'] ?: 'Île-de-France')], 'url' => url('/sessions/' . $s['slug'] . '/')];
+      'location' => $s['modalite'] === 'distance' ? 'En ligne' : ($s['lieu'] ?: ($s['numero'] === 'AT' ? 'Paris' : 'Île-de-France'))], 'url' => url('/sessions/' . $s['slug'] . '/')];
 }
 
-page_start('Calendrier des sessions', 'Dates des formations ouvertes en art oratoire : Éloquence Élite et L’Éloquence comme levier professionnel, trois jours, dix-huit heures, de 7 à 15 participants.', 'calendrier', true, '/calendrier/', $ld ? json_encode(['@context' => 'https://schema.org', '@graph' => $ld], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '');
+page_start('Calendrier des sessions', 'Dates des ateliers et des formations ouvertes en art oratoire à Paris : Atelier d’éloquence, Éloquence Élite, L’Éloquence comme levier professionnel, de 7 à 15 participants.', 'calendrier', true, '/calendrier/', $ld ? json_encode(['@context' => 'https://schema.org', '@graph' => $ld], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '');
 ?>
 <section class="page-hero"><div class="wrap">
   <?= crumbs(['Calendrier' => null]) ?>
-  <span class="eyebrow">Formations ouvertes</span>
+  <span class="eyebrow">Ateliers et formations ouvertes</span>
   <h1 class="pf-h1">Calendrier des sessions</h1>
-  <p class="pf-lede">Deux programmes d’art oratoire en trois jours, dix-huit heures, en groupe de sept à quinze participants. Choisissez une date ; le tarif vous est présenté à l’étape d’inscription, avant tout engagement.</p>
+  <p class="pf-lede">Des ateliers de trois heures pour s’entraîner en petit groupe, et des formations de trois jours pour transformer durablement sa prise de parole. Sept à quinze participants. Choisissez une date ; le tarif vous est présenté à l’inscription, avant tout engagement.</p>
 </div></section>
 <section class="section paper"><div class="wrap">
   <form class="pf-toolbar" method="get" action="/calendrier/">
@@ -51,13 +51,13 @@ page_start('Calendrier des sessions', 'Dates des formations ouvertes en art orat
 
   <div class="pf-list">
   <?php if (!$sessions): ?>
-    <div class="pf-empty"><p style="margin:0 0 10px"><strong>Aucune session n’est programmée pour ces critères.</strong></p><p style="margin:0">Laissez votre adresse ci-dessous : vous serez prévenu(e) dès l’ouverture d’une nouvelle date.</p></div>
+    <div class="pf-empty"><p style="margin:0 0 10px"><strong>Aucune session n’est programmée pour ces critères.</strong></p><p style="margin:0 0 10px">Laissez votre adresse ci-dessous : vous serez prévenu(e) dès l’ouverture d’une nouvelle date.</p><p style="margin:0">Vous représentez une entreprise, une école ou une institution ? Nous organisons des sessions réservées à vos équipes, aux dates qui vous conviennent. <a class="pf-link" href="/contact/?besoin=formation">Demander un échange</a></p></div>
   <?php endif; ?>
   <?php foreach ($sessions as $s): $v = session_view($s); $t = ts($s['date_debut']); ?>
     <article class="pf-sess">
       <div class="pf-date"><div class="m"><?= h(['', 'janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][(int)date('n', $t)]) ?></div><div class="d"><?= (int)date('j', $t) ?><?= $s['date_fin'] !== $s['date_debut'] ? '-' . (int)date('j', ts($s['date_fin'])) : '' ?></div><div class="w"><?= h(date('Y', $t)) ?></div></div>
       <div class="pf-sess-body">
-        <span class="k"><?= h($s['numero'] . ' · ' . pole($s['numero'])) ?></span>
+        <span class="k"><?= $s['numero'] === 'AT' ? 'Atelier · Art oratoire · Paris' : h($s['numero'] . ' · ' . pole($s['numero'])) ?></span>
         <h2><?= h($s['titre']) ?></h2>
         <p><?= h(periode_fr($s['date_debut'], $s['date_fin'])) ?> · <?= h(heure_fr($s['heure_debut']) . ' - ' . heure_fr($s['heure_fin'])) ?> · <?= (int)$s['duree_heures'] ?> heures · <?= $s['modalite'] === 'distance' ? 'À distance' : 'Présentiel' . ($s['lieu'] ? ', ' . h(explode("\n", $s['lieu'])[0]) : '') ?></p>
         <div class="pf-chips"><?= chip($v['statut'], $v['ton']) ?><?php if ($v['restantes'] > 0 && $s['etat'] === 'ouverte'): ?><?= chip($v['restantes'] . ' place' . ($v['restantes'] > 1 ? 's' : '') . ' restante' . ($v['restantes'] > 1 ? 's' : '') . ' sur ' . $s['capacite'], 'neutre') ?><?php endif; ?><?php if (!empty($v['confirmee'])): ?><?= chip('Session confirmée', 'bleu') ?><?php endif; ?></div>

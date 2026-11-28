@@ -1,0 +1,22 @@
+{
+  "name": "Lead Performant",
+  "short_name": "Lead Performant",
+  "description": "Influence et leadership, médiation et gestion des conflits.",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#F6F3EC",
+  "theme_color": "#0B1A33",
+  "icons": [
+    {
+      "src": "/assets/img/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

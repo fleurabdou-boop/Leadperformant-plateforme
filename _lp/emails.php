@@ -18,9 +18,9 @@ function btn(string $href, string $label): string {
 function p_(string $s): string { return '<p style="margin:0 0 12px">' . $s . '</p>'; }
 function bloc_session_html(array $s): string {
   $p = programme((int)$s['programme_id']);
-  $lieu = $s['modalite'] === 'distance' ? 'À distance, en visioconférence' : ($s['lieu'] ?: param('parole_lieu_defaut'));
+  $lieu = lieu_session($s);
   return '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;border-left:3px solid #C9A227;padding-left:12px"><tr><td style="padding:2px 12px;font-size:14px">'
-    . '<strong>' . h($p['titre']) . '</strong><br>' . h(periode_fr($s['date_debut'], $s['date_fin'])) . '<br>' . h(heure_fr($s['heure_debut']) . ' à ' . heure_fr($s['heure_fin'])) . ' · ' . h($lieu) . '</td></tr></table>';
+    . '<strong>' . h($p['titre']) . '</strong><br>' . h(periode_fr($s['date_debut'], $s['date_fin'])) . '<br>' . h(heure_fr($s['heure_debut']) . ' à ' . heure_fr($s['heure_fin'])) . ' · ' . nl2br(h(str_replace("\n", ', ', $lieu))) . '</td></tr></table>';
 }
 function dest_inscription(array $insc): array {
   if ($insc['type'] === 'entreprise') { $o = organisation((int)$insc['organisation_id']); return [$o['contact_email'], $o['contact_nom']]; }

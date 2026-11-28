@@ -4,6 +4,7 @@ require dirname(__DIR__) . '/_lp/bootstrap.php';
 header('X-Robots-Tag: noindex');
 $s = session_by_slug(get('s', 120));
 if (!$s) redirect('/calendrier/');
+if (est_atelier($s)) redirect('/contact/');
 $p = programme((int)$s['programme_id']); $v = session_view($s);
 if (!$v['ouvert_entreprise']) page_message('Inscriptions fermées', '<p>Les inscriptions sont fermées pour cette session. Pour une session dédiée à votre organisation, <a class="pf-link" href="/contact/?besoin=devis&profil=entreprise">demandez une proposition</a>.</p>');
 $err = ''; $d = $_POST;

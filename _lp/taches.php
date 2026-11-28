@@ -74,7 +74,8 @@ function taches_run(): array {
         mail_queue((string)cfg('mail.admin'), '[Plateforme] Décision de maintien à prendre', email_wrap('Session sous le seuil', bloc_session_html($s) . p_($sig . ' participant(s) engagé(s) pour un seuil de ' . (int)$s['seuil'] . '. Maintenir, reporter ou annuler depuis le tableau de bord.') . btn(url('/gestion/?v=session&id=' . $sid), 'Décider')), [], 'seuil-' . $sid . '-' . date('Y-m-d'));
       }
     }
-    foreach ([7, 2] as $jr) {
+    $atelier = est_atelier($s);   // les ateliers ont leurs propres rappels (atelier_taches)
+    foreach ($atelier ? [] : [7, 2] as $jr) {
       if ($j === $jr) foreach ($actifs as $i) {
         if (!in_array($i['statut'], ['confirmee', 'soldee'], true)) continue;
         foreach (participants($i) as $k => $pt) if (!empty($pt['email'])) {
@@ -94,7 +95,8 @@ function taches_run(): array {
           $q = db_one('SELECT * FROM enquetes WHERE inscription_id=? AND participant=? AND type=?', [$i['id'], $pt['nom'], $type]);
           if (!$q) { $id = db_insert('enquetes', ['inscription_id' => $i['id'], 'participant' => $pt['nom'], 'type' => $type, 'token' => token(20), 'envoye_at' => $n]); $q = db_one('SELECT * FROM enquetes WHERE id=?', [$id]);
             $titre = $type === 'chaud' ? 'Merci pour votre participation' : 'Trente jours après';
-            $txt = $type === 'chaud' ? p_('Merci pour ces journées de travail. Votre avis compte : il ne vous prendra que deux minutes.') : p_('Un mois a passé depuis la formation. Où en êtes-vous ? Trois questions pour mesurer ce qui a changé dans votre pratique.');
+            $txt = $atelier ? ($type === 'chaud' ? p_('Merci pour votre engagement pendant l’atelier. Votre regard nous aide à le faire progresser : deux minutes suffisent.') : p_('Un mois a passé depuis l’atelier. Qu’avez-vous mis en pratique ? Trois questions pour mesurer le chemin parcouru.'))
+              : ($type === 'chaud' ? p_('Merci pour ces journées de travail. Votre avis compte : il ne vous prendra que deux minutes.') : p_('Un mois a passé depuis la formation. Où en êtes-vous ? Trois questions pour mesurer ce qui a changé dans votre pratique.'));
             mail_queue($pt['email'], $titre, email_wrap($titre, p_('Bonjour ' . h($pt['nom']) . ',') . $txt . btn(url('/enquete/?t=' . $q['token']), 'Répondre au questionnaire') . ($type === 'froid' ? p_('Pour continuer à progresser : <a href="' . h(url('/boutique/')) . '">la boutique</a> et le <a href="' . h(url('/laboratoire.html')) . '">Laboratoire de la parole</a>.') : '')), [], "enquete-$type-" . $i['id'] . "-$k");
           } elseif (!$q['repondu_at'] && !$q['relance_at'] && $apres >= $jRelance) {
             db_update('enquetes', (int)$q['id'], ['relance_at' => $n]);
@@ -121,5 +123,10 @@ function taches_run(): array {
 
   $log[] = mail_flush(80) . ' courriel(s) envoyé(s)';
   param_set('taches_derniere', $n);
+  try { $log = array_merge($log, atelier_taches()); } catch (Throwable $e) { $log[] = 'Ateliers : ' . $e->getMessage(); }
+  $log[] = mail_flush(80) . ' courriel(s) envoyé(s) (ateliers)';
+  // Lead Performant Académie : ouvertures de rattrapage, retraits, rappels avant fermeture
+  try { $log = array_merge($log, academie_taches()); } catch (Throwable $e) { $log[] = 'Académie : ' . $e->getMessage(); }
+
   return $log;
 }

@@ -1,6 +1,6 @@
 # Sources de la plateforme : rien n'est servi, sauf l'installateur protégé par jeton.
 Options -Indexes
 Require all denied
-<FilesMatch "^(installer|publier)\.php$">
+<FilesMatch "^(installer|publier|publier-academie)\.php$">
   Require all granted
 </FilesMatch>
